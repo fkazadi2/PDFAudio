@@ -4,8 +4,9 @@ import { createRequire } from 'node:module'
 import { preview } from 'vite'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
-const server = await preview({ preview: { port: 4179, strictPort: true } })
-const url = 'http://localhost:4179/'
+// BASE_URL permet de tester un site déjà publié (avec sa barre oblique finale).
+const url = process.env.BASE_URL ?? 'http://localhost:4179/'
+const server = process.env.BASE_URL ? null : await preview({ preview: { port: 4179, strictPort: true } })
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
@@ -106,5 +107,5 @@ try {
   assert.deepEqual(problems, [])
 } finally {
   await browser.close()
-  await server.close()
+  await server?.close()
 }
