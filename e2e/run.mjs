@@ -1,0 +1,110 @@
+// Vérifie l'app construite dans Chromium. La voix est simulée : ce test contrôle ce qui est lu, pas le son.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { preview } from 'vite'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const server = await preview({ preview: { port: 4179, strictPort: true } })
+const url = 'http://localhost:4179/'
+const browser = await chromium.launch()
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+  const problems = []
+  page.on('pageerror', (e) => problems.push(e.message))
+  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
+  page.on('request', (r) => {
+    if (/^https?:/.test(r.url()) && !r.url().startsWith(url)) problems.push(`requête externe : ${r.url()}`)
+  })
+  await page.addInitScript(() => {
+    window.spoken = []
+    window.delay = 30
+    let timer
+    const fake = {
+      getVoices: () => [], addEventListener() {}, removeEventListener() {},
+      cancel: () => clearTimeout(timer),
+      speak: (u) => {
+        if (!u.text) return
+        window.spoken.push(u.text)
+        timer = setTimeout(() => u.onend?.(), window.delay)
+      },
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: fake })
+  })
+  await page.goto(url)
+
+  const open = (name) => page.setInputFiles('input[type=file]', `e2e/fixtures/${name}.pdf`)
+  const ready = (status) => page.getByRole('status').filter({ hasText: status }).waitFor({ timeout: 90_000 })
+  const text = async () => (await page.locator('aside li').allTextContents()).join('\n')
+  const shot = (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
+  const step = async (name, fn) => { await fn(); console.log('ok -', name) }
+
+  await step('non aplati : texte direct, champ de formulaire compris', async () => {
+    await open('non-aplati')
+    await ready('non aplati')
+    assert.match(await text(), /Rapport annuel\n/)
+    assert.match(await text(), /ses dossiers pendant/)
+    assert.match(await text(), /Nom du client : Camille Bernard/)
+  })
+  await step('lecture de toutes les pages, dans l’ordre', async () => {
+    await page.getByRole('button', { name: 'Écouter' }).click()
+    await page.waitForFunction(() => window.spoken.filter((t) => t.startsWith('Oui')).length === 2)
+    await page.getByRole('button', { name: 'Écouter' }).waitFor()
+    const spoken = await page.evaluate(() => window.spoken)
+    assert.equal(spoken[0], 'Rapport annuel')
+    assert.ok(spoken.includes('Deuxième partie'))
+    assert.equal(new Set(spoken).size, 8)
+  })
+  await step('aplati (scan de biais) : OCR automatique', async () => {
+    await open('aplati')
+    await ready('par OCR')
+    console.log(await text())
+    assert.match(await text(), /Contrat de service/)
+    assert.match(await text(), /Mme Durand écoute ses dossiers pendant ses trajets\./)
+  })
+  await step('pause puis reprise sur la même phrase', async () => {
+    await page.evaluate(() => { window.spoken = []; window.delay = 60_000 })
+    await page.locator('aside li button').nth(2).click()
+    await page.locator('.mark.current').first().waitFor()
+    await page.waitForTimeout(500)
+    await shot('aplati')
+    await page.getByRole('button', { name: 'Pause' }).click()
+    await page.getByRole('button', { name: 'Écouter' }).click()
+    const spoken = await page.evaluate(() => window.spoken)
+    assert.equal(spoken.length, 2)
+    assert.equal(spoken[0], spoken[1])
+  })
+  await step('scan avec tampon de signature en vrai texte : OCR quand même', async () => {
+    await page.getByRole('button', { name: 'Page suivante' }).click()
+    await ready('par OCR')
+    assert.match(await text(), /Conditions de vente/)
+    await page.getByRole('button', { name: "Revenir au texte d'origine" }).click()
+    await ready('non aplati')
+    assert.match(await text(), /^Signé électroniquement/)
+  })
+  await step('reprise à la dernière page et OCR en cache après rechargement', async () => {
+    await page.reload()
+    await open('aplati')
+    const start = Date.now()
+    await ready('par OCR')
+    assert.ok(Date.now() - start < 1500, 'le cache OCR doit être utilisé')
+    assert.equal(await page.getByTestId('page').textContent(), '2 / 2')
+  })
+  await step('aplati en tracés vectoriels : OCR automatique', async () => {
+    await open('aplati-traces')
+    await ready('par OCR')
+    assert.match(await text(), /Mme Durand écoute/)
+  })
+  await step('fichier invalide : message clair', async () => {
+    await page.setInputFiles('input[type=file]', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('non') })
+    await page.getByRole('alert').waitFor()
+  })
+  await page.setViewportSize({ width: 390, height: 800 })
+  await open('non-aplati')
+  await ready('non aplati')
+  await page.waitForTimeout(500)
+  await shot('mobile')
+  assert.deepEqual(problems, [])
+} finally {
+  await browser.close()
+  await server.close()
+}
