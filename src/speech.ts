@@ -1,5 +1,5 @@
 import { speechChunks, type Lang } from './text'
-import { pickVoice } from './voices'
+import { matchesLang, pickVoice } from './voices'
 
 export interface SpeechSettings { rate: number; voiceURI: string }
 
@@ -20,20 +20,22 @@ function waitForVoices() {
   return voicesReady
 }
 
+function missingVoice(voices: SpeechSynthesisVoice[], lang: Lang): string {
+  const name = lang === 'fr' ? 'en français de France' : 'en anglais'
+  const online = voices.some((v) => matchesLang(v, lang))
+  return (
+    `Aucune voix ${name} n'est installée sur cet appareil. Ajoutez-en une dans ses réglages de synthèse vocale` +
+    (online ? ', ou choisissez une voix « en ligne » dans la liste : le texte lu sera alors envoyé à son fournisseur.' : '.')
+  )
+}
+
 function speakChunk(text: string, lang: Lang, { rate, voiceURI }: SpeechSettings) {
   return new Promise<void>((resolve, reject) => {
     const utterance = new SpeechSynthesisUtterance(text)
     const voices = speechSynthesis.getVoices()
     const voice = pickVoice(voices, lang, voiceURI)
     // Mieux vaut prévenir que lire avec un autre accent.
-    if (!voice && voices.length > 0)
-      return reject(
-        new Error(
-          lang === 'fr'
-            ? "Aucune voix en français de France n'est installée sur cet appareil. Ajoutez-en une dans les réglages de synthèse vocale."
-            : "Aucune voix anglaise n'est installée sur cet appareil.",
-        ),
-      )
+    if (!voice && voices.length > 0) return reject(new Error(missingVoice(voices, lang)))
     if (voice) utterance.voice = voice
     utterance.lang = voice?.lang.replace('_', '-') ?? (lang === 'fr' ? 'fr-FR' : 'en-US')
     utterance.rate = rate

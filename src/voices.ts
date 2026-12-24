@@ -22,9 +22,11 @@ function quality(voice: Voice): number {
 /** Les navigateurs n'indiquent pas la qualité d'une voix : on la déduit de son nom. */
 export const byQuality = (a: Voice, b: Voice) => quality(b) - quality(a)
 
-/** La voix choisie ne sert que pour sa langue : une voix anglaise ne lit pas du français. */
+/**
+ * Voix à utiliser pour cette langue. Une voix en ligne transmet le texte à un tiers : elle ne sert
+ * que si la personne l'a choisie. Une voix choisie ne sert que pour sa langue.
+ */
 export function pickVoice<T extends Voice>(voices: T[], lang: Lang, voiceURI: string): T | undefined {
   const usable = voices.filter((v) => matchesLang(v, lang)).sort(byQuality)
-  // Une voix en ligne transmet le texte à un tiers : jamais choisie d'office s'il en existe une locale.
-  return usable.find((v) => v.voiceURI === voiceURI) ?? usable.find((v) => v.localService) ?? usable[0]
+  return usable.find((v) => v.voiceURI === voiceURI) ?? usable.find((v) => v.localService)
 }

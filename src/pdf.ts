@@ -2,7 +2,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { isLabelOf, readingOrder, sameRow } from './order'
-import { joinSpacedLetters, type Box, type Line, type PageStats } from './text'
+import { countLetters, decodeInterSigns, joinSpacedLetters, type Box, type Line, type PageStats } from './text'
 
 export type { PDFDocumentProxy }
 
@@ -79,7 +79,9 @@ async function contentLines(page: PDFPageProxy, viewport: Viewport): Promise<Lin
       endLine() // large vide : cellule suivante d'un tableau
       continue
     }
-    if (box) pieces.push(item.str)
+    // Une icône est aussi large que haute ; un signe de ponctuation est étroit.
+    const isIcon = countLetters(item.str) === 0 && item.width > item.height * 0.75 * item.str.length
+    if (box) pieces.push(isIcon ? item.str : decodeInterSigns(item.str))
     if (item.hasEOL) endLine()
   }
   endLine()

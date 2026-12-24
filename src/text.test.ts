@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildSentences, detectLang, dropRepeatedMargins, isSpelledOut, joinSpacedLetters, needsOcr, speechChunks, type Line } from './text'
+import { buildSentences, decodeInterSigns, detectLang, dropRepeatedMargins, isSpelledOut, joinSpacedLetters, needsOcr, speechChunks, type Line } from './text'
 
 const line = (text: string, newParagraph = false): Line => ({ text, newParagraph, box: { x: 0, y: 0, w: 1, h: 0.1 } })
 const texts = (...lines: Line[]) => buildSentences(lines).map((s) => s.text)
@@ -74,4 +74,8 @@ test('retire les pieds de page répétés, pas le contenu', () => {
 
 test('ne colle pas deux nombres séparés par un signe illisible', () => {
   expect(texts(line('Loi 86\uE000033 \uE001article 13\uE002.'))).toEqual(['Loi 86 033 article 13.'])
+})
+
+test('retrouve la ponctuation propre à la police Inter', () => {
+  expect(decodeInterSigns('Loi 86\uE088033 \uE081PME\uE082 \uE092 \uE09D243 \uE0A4')).toBe('Loi 86-033 (PME) : +243 *')
 })

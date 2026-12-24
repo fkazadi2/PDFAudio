@@ -5,7 +5,7 @@ Application web qui affiche un PDF et le lit à voix haute. Elle traite chaque p
 - **PDF non aplati** : le texte est extrait directement, valeurs des champs de formulaire comprises.
 - **PDF aplati** (scan, image, texte converti en tracés) : le texte est reconnu par OCR, en français et en anglais.
 
-Le PDF et l'OCR restent sur l'appareil. Seule exception : une voix signalée « en ligne » envoie le texte lu à son fournisseur.
+Le PDF et l'OCR restent sur l'appareil. Seule exception : une voix signalée « en ligne » envoie le texte lu à son fournisseur. Elle n'est utilisée que si vous la choisissez.
 
 ## Utilisation
 

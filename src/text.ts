@@ -96,6 +96,13 @@ function sentenceEnds(text: string): number[] {
   return ends
 }
 
+/** Ponctuation d'Inter 4, à partir de U+E081 : variantes alignées sur les majuscules et les chiffres. */
+const INTER_SIGNS = '()[]{}@-–‒—•◦⁃‣⁌⁍:,.:;<>≤≥=≠+−×÷±≈~*'
+
+/** Inter, police très répandue, code certains signes hors d'Unicode : « (ARSP) » perdrait ses parenthèses. */
+export const decodeInterSigns = (text: string) =>
+  text.replace(/[\uE081-\uE0A4]/g, (c) => INTER_SIGNS[c.charCodeAt(0) - 0xe081])
+
 /** Remplace les signes que le PDF n'encode pas par un blanc : « 86?033 » ne doit pas devenir « 86033 ». */
 const speakable = (text: string) =>
   text.replace(/[\p{Co}\uFFFD]/gu, ' ').replace(/\s+/g, ' ').replace(/ ([.,)])/g, '$1').trim()
