@@ -4,7 +4,7 @@ import { PageView } from './PageView'
 import { openPdf, type PDFDocumentProxy } from './pdf'
 import { speak, speechAvailable, stopSpeech, unlockSpeech } from './speech'
 import { documentId, loadPosition, savePosition } from './store'
-import { matchesLang } from './voices'
+import { byQuality, isNatural, matchesLang } from './voices'
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -234,9 +234,10 @@ export function App() {
                 <option value="">Automatique</option>
                 {voices
                   .filter((v) => matchesLang(v, 'fr') || matchesLang(v, 'en'))
+                  .sort(byQuality)
                   .map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>
-                      {v.name} ({v.lang}{v.localService ? '' : ', en ligne'})
+                      {v.name} ({v.lang}{isNatural(v) ? ', naturelle' : ''}{v.localService ? '' : ', en ligne'})
                     </option>
                   ))}
               </select>

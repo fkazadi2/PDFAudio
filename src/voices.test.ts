@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { pickVoice } from './voices'
 
-const voice = (lang: string, voiceURI = lang, localService = true) => ({ lang, voiceURI, localService })
+const voice = (lang: string, voiceURI = lang, localService = true) => ({ lang, name: voiceURI, voiceURI, localService })
 
 test('ne lit le français qu’avec une voix de France', () => {
   const others = [voice('fr-CA'), voice('fr-BE'), voice('fr-CH'), voice('en-US')]
@@ -16,4 +16,11 @@ test('respecte la voix choisie, seulement pour sa langue', () => {
   expect(pickVoice(voices, 'fr', 'b')?.voiceURI).toBe('b')
   expect(pickVoice(voices, 'fr', 'c')?.voiceURI).toBe('a')
   expect(pickVoice(voices, 'en', 'b')?.voiceURI).toBe('c')
+})
+
+test('préfère les voix naturelles et évite les robotiques', () => {
+  const voices = ['Eddy (Français)', 'eSpeak French', 'Thomas', 'Audrey (Premium)'].map((n) => voice('fr-FR', n))
+  expect(pickVoice(voices, 'fr', '')?.name).toBe('Audrey (Premium)')
+  expect(pickVoice(voices.slice(0, 3), 'fr', '')?.name).toBe('Thomas')
+  expect(pickVoice([voice('fr-FR', 'Denise Online (Natural)', false), voices[2]], 'fr', '')?.name).toBe('Thomas')
 })
