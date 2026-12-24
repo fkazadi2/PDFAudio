@@ -25,7 +25,9 @@ export function dropNoise(lines: WordLine[]): WordLine[] {
   const kept: WordLine[] = []
   let pendingParagraph = false
   for (const line of lines) {
-    const words = line.words.filter((w) => w.confidence >= (countLetters(w.text) === 0 ? 75 : countLetters(w.text) <= 2 ? 50 : 25))
+    // Une puce est souvent lue « ® » ou « e ».
+    const bullet = line.words.length > 1 && /^([®©=•■▪|_~*¢-]+|e)$/.test(line.words[0].text) ? 1 : 0
+    const words = line.words.slice(bullet).filter((w) => w.confidence >= (countLetters(w.text) === 0 ? 75 : countLetters(w.text) <= 2 ? 50 : 25))
     const letters = words.reduce((sum, w) => sum + countLetters(w.text), 0)
     const trust = words.reduce((sum, w) => sum + w.confidence * countLetters(w.text), 0) / (letters || 1)
     const newParagraph: boolean = line.newParagraph || pendingParagraph

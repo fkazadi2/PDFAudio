@@ -114,6 +114,15 @@ try {
     assert.match(await text(), /^La lecture à voix haute aide à comprendre un document long\.\n/)
     assert.match(await text(), /Mme Durand écoute ses dossiers pendant ses trajets\./)
   })
+  await step('mise en page : titre espacé, filigrane, liste en ordre, pied de page', async () => {
+    await open('mise-en-page')
+    await ready('non aplati')
+    assert.equal(await text(), [
+      'NOTE DE SYNTHÈSE', '01 Chapitre 1', 'Voici les points à retenir dans ce document :',
+      '1 Le premier point est simple.', '2 Le second point est important.',
+      'Cette conclusion vient après la liste.', 'Elle parle de la sous-traitance et se termine ici.',
+    ].join('\n'))
+  })
   await step('scan sombre et granuleux', async () => {
     await open('scan-difficile')
     await ready('par OCR')

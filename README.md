@@ -25,6 +25,7 @@ npm run test:e2e   # test complet dans Chromium (nécessite Playwright, install�
 | `src/text.ts` | Choix extraction/OCR, découpage en phrases |
 | `src/pdf.ts` | Ouverture, extraction et rendu avec PDF.js |
 | `src/ocr.ts` | OCR avec Tesseract.js |
+| `src/order.ts` | Ordre de lecture du texte extrait |
 | `src/image.ts` | Nettoyage et redressement des scans |
 | `src/layout.ts` | Rejet du bruit, séparation des colonnes |
 | `src/content.ts` | Assemble le texte d'une page |
@@ -33,6 +34,6 @@ npm run test:e2e   # test complet dans Chromium (nécessite Playwright, install�
 
 ## Limites connues
 
-- Écriture manuscrite non prise en charge ; tableaux lus ligne par ligne.
-- Cases à cocher des formulaires non lues ; en-têtes et numéros de page lus comme le reste.
+- Écriture manuscrite non prise en charge ; tableaux scannés parfois lus dans le désordre.
+- Cases à cocher des formulaires non lues ; en-têtes et pieds de page retirés seulement si le PDF contient du texte.
 - Pas encore de fonctionnement hors ligne ni de recherche.

@@ -1,7 +1,8 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
-import type { Box, Line, PageStats } from './text'
+import { isLabelOf, readingOrder, sameRow } from './order'
+import { joinSpacedLetters, type Box, type Line, type PageStats } from './text'
 
 export type { PDFDocumentProxy }
 
@@ -46,34 +47,42 @@ const union = (a: Box, b: Box): Box => {
 }
 
 const middle = (box: Box) => box.y + box.h / 2
-const sameRow = (a: Box, b: Box) => Math.abs(middle(a) - middle(b)) < Math.max(a.h, b.h) / 2
 
 async function contentLines(page: PDFPageProxy, viewport: Viewport): Promise<Line[]> {
   const { items } = await page.getTextContent()
   const lines: Line[] = []
-  let current: Line | null = null
+  let pieces: string[] = []
+  let box: Box | null = null
+  const endLine = () => {
+    if (box) lines.push({ text: joinSpacedLetters(pieces), box })
+    pieces = []
+    box = null
+  }
   for (const item of items) {
     if (!('str' in item)) continue
     if (item.str.trim()) {
       const [a, b, , , x, y] = item.transform as Matrix
       const norm = Math.hypot(a, b) || 1
       const [ux, uy] = [a / norm, b / norm]
+      // Texte en diagonale : filigrane (« CONFIDENTIEL », « BROUILLON »…).
+      if (Math.min(Math.abs(ux), Math.abs(uy)) > 0.17) continue
       const [dx, dy] = [ux * item.width, uy * item.width]
       const point = (along: number, up: number): [number, number] => [
         x + dx * along - uy * item.height * up,
         y + dy * along + ux * item.height * up,
       ]
-      const box = toBox(viewport, [point(0, -0.2), point(1, -0.2), point(0, 0.9), point(1, 0.9)])
-      current = current
-        ? { text: current.text + item.str, box: union(current.box, box) }
-        : { text: item.str, box }
-    } else if (current) current.text += item.str
-    if (item.hasEOL && current) {
-      lines.push(current)
-      current = null
+      const itemBox = toBox(viewport, [point(0, -0.2), point(1, -0.2), point(0, 0.9), point(1, 0.9)])
+      // Retour vers la gauche : un numéro de liste enregistré après son texte.
+      if (box && itemBox.x + itemBox.w <= (box as Box).x) endLine()
+      box = box ? union(box, itemBox) : itemBox
+    } else if (item.width > 2 * Math.hypot(item.transform[2], item.transform[3])) {
+      endLine() // large vide : cellule suivante d'un tableau
+      continue
     }
+    if (box) pieces.push(item.str)
+    if (item.hasEOL) endLine()
   }
-  if (current) lines.push(current)
+  endLine()
   return lines
 }
 
@@ -99,19 +108,23 @@ export async function extractNative(page: PDFPageProxy): Promise<Line[]> {
   const fields = new Set(await fieldLines(page, viewport))
   for (const field of fields) {
     // Après son libellé (même rangée, à gauche), sinon après la dernière ligne située au-dessus.
-    let at = lines.findLastIndex((l) => sameRow(l.box, field.box) && l.box.x <= field.box.x)
+    let at = lines.findLastIndex((l) => sameRow(l, field) && l.box.x <= field.box.x)
     if (at < 0) at = lines.findLastIndex((l) => middle(l.box) < middle(field.box))
     lines.splice(at + 1, 0, field)
   }
-  return lines.map((line, i) => {
-    const previous = lines[i - 1]
+  return readingOrder(lines).map((line, i, ordered) => {
+    const previous = ordered[i - 1]
     if (!previous) return line
     const gap = line.box.y - (previous.box.y + previous.box.h)
     const ratio = line.box.h / previous.box.h
     const isField = fields.has(line) || fields.has(previous)
+    if (sameRow(line, previous)) {
+      const space = line.box.x - (previous.box.x + previous.box.w)
+      return { ...line, newParagraph: !isField && !isLabelOf(previous, line) && space > line.box.h * 1.5 && !/:\s*$/.test(previous.text) }
+    }
     const newParagraph =
-      !sameRow(line.box, previous.box) &&
-      (isField || gap > previous.box.h * 0.6 || ratio > 1.2 || ratio < 0.8)
+      // Remonter dans la page, c'est changer de cellule ou de colonne.
+      (isField || middle(line.box) < middle(previous.box) || gap > previous.box.h * 0.6 || ratio > 1.2 || ratio < 0.8)
     return { ...line, newParagraph }
   })
 }

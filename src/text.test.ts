@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildSentences, detectLang, isSpelledOut, needsOcr, speechChunks, type Line } from './text'
+import { buildSentences, detectLang, dropRepeatedMargins, isSpelledOut, joinSpacedLetters, needsOcr, speechChunks, type Line } from './text'
 
 const line = (text: string, newParagraph = false): Line => ({ text, newParagraph, box: { x: 0, y: 0, w: 1, h: 0.1 } })
 const texts = (...lines: Line[]) => buildSentences(lines).map((s) => s.text)
@@ -18,6 +18,13 @@ test('choisit le texte direct ou l’OCR', () => {
 
 test('recolle les lignes et les mots coupés', () => {
   expect(texts(line('Une phrase cou-'), line('pée en deux. Une autre.'))).toEqual(['Une phrase coupée en deux.', 'Une autre.'])
+})
+
+test('garde le trait d’union des mots composés', () => {
+  expect(texts(line('La sous-'), line('traitance reste.'))).toEqual(['La sous-traitance reste.'])
+  expect(texts(line('Combien en a-t-'), line('on reçu ?'))).toEqual(['Combien en a-t-on reçu ?'])
+  expect(texts(line('Province de Maï-'), line('Ndombe.'))).toEqual(['Province de Maï-Ndombe.'])
+  expect(texts(line('Un porte-clé et un porte-'), line('clé.'))).toEqual(['Un porte-clé et un porte-clé.'])
 })
 
 test('respecte abréviations, numérotation et paragraphes', () => {
@@ -49,4 +56,22 @@ test('repère un texte épelé lettre par lettre', () => {
 
 test('ne coupe pas une phrase entre deux blocs', () => {
   expect(texts(line('Le contrat est'), line('conclu hier.', true))).toEqual(['Le contrat est conclu hier.'])
+})
+
+test('recolle un titre décoratif sans relancer l’OCR', () => {
+  expect(joinSpacedLetters(['N O T E', ' ', 'T E C H N I Q U E', ' ', 'D E', ' ', 'V E N T E'])).toBe('NOTE TECHNIQUE DE VENTE')
+  expect(joinSpacedLetters(['Il y a un plan A B'])).toBe('Il y a un plan A B')
+  expect(joinSpacedLetters(['il y a'])).toBe('il y a')
+  const page = { imageCoverage: 0, hasGraphics: true }
+  expect(needsOcr({ ...page, text: `N O T E T E C H N I Q U E ${long}` })).toBe(false)
+})
+
+test('retire les pieds de page répétés, pas le contenu', () => {
+  const at = (text: string, y: number): Line => ({ text, box: { x: 0, y, w: 1, h: 0.01 } })
+  const page = (n: number) => [at('Même titre', 0.3), at(`Rapport - ${n}`, 0.95), at(`Note propre ${'abc'[n]}`, 0.96)]
+  expect(dropRepeatedMargins(page(1), [page(2)]).map((l) => l.text)).toEqual(['Même titre', 'Note propre b'])
+})
+
+test('ne colle pas deux nombres séparés par un signe illisible', () => {
+  expect(texts(line('Loi 86\uE000033 \uE001article 13\uE002.'))).toEqual(['Loi 86 033 article 13.'])
 })

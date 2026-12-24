@@ -8,12 +8,45 @@ export type Lang = 'fr' | 'en'
 
 export const countLetters = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0
 
-/** Texte épelé (« L e  c o n t r a t ») : lettres espacées, ou mauvaise couche OCR d'origine. */
+const SPELLED_RUN = /(?<!\S)(?:\p{L}\s+){4,}\p{L}(?!\S)/gu
+
+/** La ligne contient-elle un mot épelé, comme « C O N T R A T » ? */
+export const hasSpelledRun = (text: string) => text.search(SPELLED_RUN) >= 0
+
+/**
+ * Recolle les titres décoratifs aux lettres espacées. `pieces` sont les fragments d'une ligne ;
+ * les espaces entre mots y sont des fragments à part. Un fragment long couvre plusieurs mots,
+ * dont les limites sont perdues : il est laissé tel quel, pour l'OCR.
+ */
+export function joinSpacedLetters(pieces: string[]): string {
+  const join = (piece: string, minimum: number) => {
+    const tokens = piece.trim().split(/\s+/)
+    const single = tokens.filter((t) => /^[\p{L}\p{N}]$/u.test(t)).length
+    const joined = tokens.join('')
+    const isSpaced = tokens.length >= minimum && single / tokens.length >= 0.75 && joined.length <= 20
+    return isSpaced ? piece.replace(/(?<=\S)\s+(?=\S)/g, '') : piece
+  }
+  const repaired = pieces.map((p) => join(p, 4))
+  // « D E » n'est recollé qu'à côté d'un mot clairement espacé.
+  const isTitle = repaired.some((p, i) => p !== pieces[i])
+  return repaired.map((p) => (isTitle && p === p.toUpperCase() ? join(p, 2) : p)).join('')
+}
+
+/** Page surtout épelée lettre par lettre : lettres espacées, ou mauvaise couche OCR d'origine. */
 export function isSpelledOut(text: string): boolean {
-  if (/(?<!\S)(?:\p{L}\s+){5,}\p{L}(?!\S)/u.test(text)) return true
+  const spelled = countLetters((text.match(SPELLED_RUN) ?? []).join(''))
+  if (spelled > countLetters(text) * 0.2) return true
   const words = text.split(/\s+/).filter((w) => /\p{L}/u.test(w))
   const single = words.filter((w) => /^[^\p{L}]*\p{L}[^\p{L}]*$/u.test(w) && !/^[^\p{L}]*[aày]/iu.test(w))
   return words.length >= 20 && single.length / words.length > 0.2
+}
+
+/** Retire les en-têtes et pieds de page, reconnus à leur répétition sur une page voisine. */
+export function dropRepeatedMargins(lines: Line[], neighbours: Line[][]): Line[] {
+  const inMargin = ({ box }: Line) => box.y + box.h < 0.08 || box.y > 0.92
+  const key = (line: Line) => line.text.replace(/[\p{N}\s]+/gu, '')
+  const repeated = new Set(neighbours.flat().filter(inMargin).map(key))
+  return lines.filter((line) => !(inMargin(line) && repeated.has(key(line))))
 }
 
 /** Le texte contient-il surtout des caractères sans signification ? */
@@ -63,8 +96,15 @@ function sentenceEnds(text: string): number[] {
   return ends
 }
 
+/** Remplace les signes que le PDF n'encode pas par un blanc : « 86?033 » ne doit pas devenir « 86033 ». */
+const speakable = (text: string) =>
+  text.replace(/[\p{Co}\uFFFD]/gu, ' ').replace(/\s+/g, ' ').replace(/ ([.,)])/g, '$1').trim()
+
+const COMPOUND_START = /(^|['’])(sous|peut|celui|celle|ceux|celles|lui|elle|eux|vous|nous|demi|mi|non|vice|ex|avant|après|contre|quelques|ci|au|par|là)$/i
+
 /** Assemble les lignes en phrases, en gardant leur emplacement sur la page. */
 export function buildSentences(lines: Line[]): Sentence[] {
+  const known = lines.map((l) => l.text).join('\n').toLowerCase()
   const sentences: Sentence[] = []
   let text = ''
   let origin: { line: Line; char: number }[] = []
@@ -94,15 +134,23 @@ export function buildSentences(lines: Line[]): Sentence[] {
   }
 
   for (const raw of lines) {
-    const line = { ...raw, text: raw.text.replace(/\s+/g, ' ').trim() }
+    const line = { ...raw, text: speakable(raw.text) }
     if (!line.text) continue
     // Une ligne qui commence en minuscule poursuit la phrase, même si la mise en page la sépare.
     const continues = /[\p{L},-]$/u.test(text) && /^\p{Ll}/u.test(line.text)
     if (raw.newParagraph && !continues) flush()
-    if (/\p{L}[-\u00AD]$/u.test(text) && /^\p{Ll}/u.test(line.text)) {
-      // Mot coupé en fin de ligne.
-      text = text.slice(0, -1)
-      origin.pop()
+    const broken = text.match(/([\p{L}'’-]*\p{L})([-\u00AD])$/u)
+    if (broken && /^\p{L}/u.test(line.text)) {
+      // Mot coupé en fin de ligne : le trait d'union disparaît, sauf dans un mot composé.
+      const end = line.text.match(/^\p{L}+/u)![0]
+      const isCompound =
+        broken[2] === '-' &&
+        (/^\p{Lu}/u.test(end) || broken[1].includes('-') || COMPOUND_START.test(broken[1]) ||
+          known.includes(`${broken[1]}-${end}`.toLowerCase()))
+      if (!isCompound) {
+        text = text.slice(0, -1)
+        origin.pop()
+      }
     } else if (text) {
       text += ' '
       origin.push(origin[origin.length - 1])
