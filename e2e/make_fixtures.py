@@ -1,9 +1,10 @@
-"""Génère les PDF de test. Nécessite reportlab, pillow, matplotlib et pdftoppm."""
+"""Génère les PDF de test. Nécessite reportlab, pillow, numpy, matplotlib et pdftoppm."""
 import subprocess, tempfile
 from pathlib import Path
 from matplotlib.figure import Figure
 from matplotlib.patches import PathPatch
 from matplotlib.textpath import TextPath
+import numpy as np
 from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
@@ -51,3 +52,35 @@ with tempfile.TemporaryDirectory() as tmp:
     for y, size, line in [(H - 100, 22, "Texte en tracés")] + [(H - 150 - i * 20, 13, l) for i, l in enumerate(BODY)]:
         ax.add_patch(PathPatch(TextPath((70, y), line, size=size), color="black", lw=0))
     fig.savefig(OUT / "aplati-traces.pdf", metadata={"CreationDate": None})
+
+    # Vrai texte aux lettres espacées : l'extraction directe l'épelle.
+    c = canvas.Canvas(str(OUT / "lettres-espacees.pdf"), pagesize=A4, invariant=1)
+    c.setFont("Helvetica", 11)
+    for i, line in enumerate(BODY):
+        c.drawString(50, H - 150 - i * 20, line, charSpace=2.5)
+    c.save()
+
+    # Scans difficiles : 1) ombre et grain, 2) page couchée, 3) deux colonnes.
+    c = canvas.Canvas(str(tmp / "src.pdf"), pagesize=A4, invariant=1)
+    text_page(c, "Page sombre"); c.showPage(); text_page(c, "Page couchée"); c.showPage()
+    c.setFont("Helvetica", 9)
+    LEFT = ["Le premier article décrit les règles du", "service. Il précise les horaires et les", "tarifs. Chaque client reçoit une copie", "du document. Les demandes sont traitées", "en deux jours. Le support reste gratuit", "pendant toute la durée du contrat."]
+    RIGHT = ["Le second article traite des données", "personnelles. Elles restent protégées", "et ne sont jamais vendues. Chacun peut", "demander leur suppression. La réponse", "arrive sous un mois. Un responsable est", "nommé pour suivre ces questions."]
+    for i, (a, b) in enumerate(zip(LEFT, RIGHT)):
+        c.drawString(70, H - 100 - i * 13, a); c.drawString(250, H - 100 - i * 13, b)
+    c.save()
+    subprocess.run(["pdftoppm", "-r", "200", "-gray", str(tmp / "src.pdf"), str(tmp / "d")], check=True)
+    c = canvas.Canvas(str(OUT / "scan-difficile.pdf"), pagesize=A4, invariant=1)
+    rng = np.random.default_rng(1)
+    for i, path in enumerate(sorted(tmp.glob("d-*.pgm"))):
+        im = Image.open(path)
+        if i == 0:
+            shade = np.linspace(0.4, 0.95, im.width)[None, :]
+            grain = rng.normal(0, 14, (im.height, im.width))
+            im = Image.fromarray(np.clip(np.asarray(im, float) * shade + grain, 0, 255).astype("uint8"))
+        if i == 1:
+            im = im.rotate(90, expand=True)
+        im.save(tmp / "s.jpg", quality=55)
+        w, h = (H, W) if i == 1 else (W, H)
+        c.setPageSize((w, h)); c.drawImage(ImageReader(str(tmp / "s.jpg")), 0, 0, w, h); c.showPage()
+    c.save()

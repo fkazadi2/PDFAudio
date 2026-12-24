@@ -6,13 +6,15 @@ interface Props {
   pdf: PDFDocumentProxy
   pageNo: number
   zoom: number
+  /** Redressement d'une page scannée de travers, en degrés. */
+  turn: number
   sentences: Sentence[]
   current: number
   onPick: (index: number) => void
   onError: (error: unknown) => void
 }
 
-export function PageView({ pdf, pageNo, zoom, sentences, current, onPick, onError }: Props) {
+export function PageView({ pdf, pageNo, zoom, turn, sentences, current, onPick, onError }: Props) {
   const frame = useRef<HTMLDivElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -31,11 +33,12 @@ export function PageView({ pdf, pageNo, zoom, sentences, current, onPick, onErro
       try {
         const page = await pdf.getPage(pageNo)
         if (cancelled) return
-        const base = page.getViewport({ scale: 1 })
+        const rotation = (page.rotate + turn) % 360
+        const base = page.getViewport({ scale: 1, rotation })
         const cssWidth = Math.min(width, 900) * zoom
         const ideal = (cssWidth / base.width) * devicePixelRatio
         const scale = Math.min(ideal, Math.sqrt(12e6 / (base.width * base.height)))
-        const viewport = page.getViewport({ scale })
+        const viewport = page.getViewport({ scale, rotation })
         const canvas = document.createElement('canvas')
         canvas.width = Math.floor(viewport.width)
         canvas.height = Math.floor(viewport.height)
@@ -52,7 +55,7 @@ export function PageView({ pdf, pageNo, zoom, sentences, current, onPick, onErro
       cancelled = true
       task?.cancel()
     }
-  }, [pdf, pageNo, zoom, width, onError])
+  }, [pdf, pageNo, zoom, turn, width, onError])
 
   return (
     <div className="frame" ref={frame}>

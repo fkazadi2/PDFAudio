@@ -38,7 +38,11 @@ try {
   })
   await page.goto(url)
 
-  const open = (name) => page.setInputFiles('input[type=file]', `e2e/fixtures/${name}.pdf`)
+  const open = async (name) => {
+    await page.setInputFiles('input[type=file]', `e2e/fixtures/${name}.pdf`)
+    // Sans cette attente, on lirait encore le document précédent.
+    await page.locator('.name').getByText(`${name}.pdf`, { exact: true }).waitFor()
+  }
   const ready = (status) => page.getByRole('status').filter({ hasText: status }).waitFor({ timeout: 90_000 })
   const text = async () => (await page.locator('aside li').allTextContents()).join('\n')
   const shot = (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
@@ -101,7 +105,32 @@ try {
   await step('aplati en tracés vectoriels : OCR automatique', async () => {
     await open('aplati-traces')
     await ready('par OCR')
+    assert.match(await text(), /^Texte en tracés\n/)
     assert.match(await text(), /Mme Durand écoute/)
+  })
+  await step('lettres espacées : phrases entières, pas de lettres épelées', async () => {
+    await open('lettres-espacees')
+    await ready('par OCR')
+    assert.match(await text(), /^La lecture à voix haute aide à comprendre un document long\.\n/)
+    assert.match(await text(), /Mme Durand écoute ses dossiers pendant ses trajets\./)
+  })
+  await step('scan sombre et granuleux', async () => {
+    await open('scan-difficile')
+    await ready('par OCR')
+    assert.match(await text(), /^Page sombre\nLa lecture à voix haute aide à comprendre un document long\.\n/)
+    assert.equal(await page.locator('aside li').count(), 6)
+  })
+  await step('page couchée : redressée puis lue', async () => {
+    await page.getByRole('button', { name: 'Page suivante' }).click()
+    await ready('par OCR')
+    assert.match(await text(), /^Page couchée\nLa lecture à voix haute/)
+    await page.waitForFunction(() => { const c = document.querySelector('canvas'); return c.height > c.width })
+    await shot('couchee')
+  })
+  await step('deux colonnes lues l’une après l’autre', async () => {
+    await page.getByRole('button', { name: 'Page suivante' }).click()
+    await ready('par OCR')
+    assert.match(await text(), /Le support reste gratuit pendant toute la durée du contrat\.\nLe second article traite des données personnelles\./)
   })
   await step('fichier invalide : message clair', async () => {
     await page.setInputFiles('input[type=file]', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('non') })

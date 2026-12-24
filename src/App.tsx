@@ -167,8 +167,8 @@ export function App() {
 
   const percent = progress[pageNo]
   const status = content
-    ? content.source === 'ocr' ? 'PDF aplati : texte reconnu par OCR' : 'PDF non aplati : texte extrait directement'
-    : percent === undefined ? 'Analyse de la page…' : `Page aplatie : OCR en cours, ${Math.round(percent * 100)} %`
+    ? content.source === 'ocr' ? 'Texte reconnu par OCR' : 'PDF non aplati : texte extrait directement'
+    : percent === undefined ? 'Analyse de la page…' : `OCR en cours, ${Math.round(percent * 100)} %`
 
   const picker = (
     <label className="button">
@@ -245,7 +245,7 @@ export function App() {
           </nav>
           <main className="reader">
             <PageView
-              pdf={pdf} pageNo={pageNo} zoom={zoom} current={current}
+              pdf={pdf} pageNo={pageNo} zoom={zoom} turn={content?.turn ?? 0} current={current}
               sentences={content?.sentences ?? []} onPick={(i) => void play(i)} onError={showError}
             />
             <aside aria-label="Texte de la page">

@@ -8,6 +8,20 @@ export type Lang = 'fr' | 'en'
 
 export const countLetters = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0
 
+/** Texte épelé (« L e  c o n t r a t ») : lettres espacées, ou mauvaise couche OCR d'origine. */
+export function isSpelledOut(text: string): boolean {
+  if (/(?<!\S)(?:\p{L}\s+){5,}\p{L}(?!\S)/u.test(text)) return true
+  const words = text.split(/\s+/).filter((w) => /\p{L}/u.test(w))
+  const single = words.filter((w) => /^[^\p{L}]*\p{L}[^\p{L}]*$/u.test(w) && !/^[^\p{L}]*[aày]/iu.test(w))
+  return words.length >= 20 && single.length / words.length > 0.2
+}
+
+/** Le texte contient-il surtout des caractères sans signification ? */
+export function isUnreadable(text: string): boolean {
+  const junk = text.match(/[\p{Co}\p{Cc}\uFFFD]/gu)?.filter((c) => !/\s/.test(c)).length ?? 0
+  return junk / (countLetters(text) + junk || 1) > 0.15 || isSpelledOut(text)
+}
+
 export interface PageStats {
   text: string
   /** Part de la page couverte par des images (0 à 1). */
@@ -20,9 +34,7 @@ export function needsOcr({ text, imageCoverage, hasGraphics }: PageStats): boole
   const letters = countLetters(text)
   // Page vide, ou texte converti en tracés, ou scan sans couche de texte.
   if (letters < 40) return hasGraphics
-  // Police sans table Unicode : le texte extrait est illisible.
-  const junk = text.match(/[\p{Co}\p{Cc}\uFFFD]/gu)?.filter((c) => !/\s/.test(c)).length ?? 0
-  if (junk / (letters + junk) > 0.15) return true
+  if (isUnreadable(text)) return true
   // Scan portant seulement un tampon ou un bandeau de signature en vrai texte.
   return imageCoverage > 0.6 && letters < 200
 }
@@ -84,7 +96,9 @@ export function buildSentences(lines: Line[]): Sentence[] {
   for (const raw of lines) {
     const line = { ...raw, text: raw.text.replace(/\s+/g, ' ').trim() }
     if (!line.text) continue
-    if (raw.newParagraph) flush()
+    // Une ligne qui commence en minuscule poursuit la phrase, même si la mise en page la sépare.
+    const continues = /[\p{L},-]$/u.test(text) && /^\p{Ll}/u.test(line.text)
+    if (raw.newParagraph && !continues) flush()
     if (/\p{L}[-\u00AD]$/u.test(text) && /^\p{Ll}/u.test(line.text)) {
       // Mot coupé en fin de ligne.
       text = text.slice(0, -1)

@@ -1,13 +1,15 @@
+import type { Turn } from './image'
 import { ocr } from './ocr'
 import { extractNative, pageStats, renderForOcr, type PDFDocumentProxy } from './pdf'
 import { loadOcr, saveOcr } from './store'
-import { buildSentences, countLetters, detectLang, needsOcr, type Lang, type Line, type Sentence } from './text'
+import { buildSentences, countLetters, detectLang, isUnreadable, needsOcr, type Lang, type Line, type Sentence } from './text'
 
 export type Mode = 'auto' | 'ocr' | 'native'
 export interface PageContent {
   sentences: Sentence[]
   source: 'native' | 'ocr'
   hasNative: boolean
+  turn: Turn
   lang: Lang
 }
 
@@ -24,6 +26,7 @@ export async function readPage(
   const native = await extractNative(page)
   let lines = native
   let source: PageContent['source'] = 'native'
+  let turn: Turn = 0
 
   if (mode === 'ocr' || (mode === 'auto' && needsOcr(await pageStats(page, native)))) {
     const key = `${docId}:${pageNo}`
@@ -33,9 +36,13 @@ export async function readPage(
       recognized = await ocr(() => renderForOcr(page), onProgress)
       await saveOcr(key, recognized)
     }
-    // Une page de titre courte peut déclencher l'OCR à tort : on garde le texte le plus complet.
-    if (mode === 'ocr' || letters(recognized) > letters(native)) {
-      lines = recognized
+    // Page de titre courte : l'OCR a pu être lancé à tort, on garde le texte le plus complet.
+    // Texte d'origine illisible : l'OCR l'emporte dès qu'il a lu l'essentiel de la page.
+    const unreadable = isUnreadable(native.map((l) => l.text).join('\n'))
+    const needed = letters(native) * (unreadable ? 0.5 : 1)
+    if (mode === 'ocr' || letters(recognized.lines) > needed) {
+      lines = recognized.lines
+      turn = recognized.turn
       source = 'ocr'
     }
   }
@@ -43,6 +50,7 @@ export async function readPage(
   return {
     sentences,
     source,
+    turn,
     hasNative: native.length > 0,
     lang: detectLang(sentences.map((s) => s.text).join(' ')),
   }

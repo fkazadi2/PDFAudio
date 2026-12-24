@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildSentences, detectLang, needsOcr, speechChunks, type Line } from './text'
+import { buildSentences, detectLang, isSpelledOut, needsOcr, speechChunks, type Line } from './text'
 
 const line = (text: string, newParagraph = false): Line => ({ text, newParagraph, box: { x: 0, y: 0, w: 1, h: 0.1 } })
 const texts = (...lines: Line[]) => buildSentences(lines).map((s) => s.text)
@@ -38,4 +38,15 @@ test('détecte la langue et coupe les longues phrases sans rien perdre', () => {
   const chunks = speechChunks(long.trim())
   expect(chunks.every((c) => c.length <= 200)).toBe(true)
   expect(chunks.join(' ')).toBe(long.trim())
+})
+
+test('repère un texte épelé lettre par lettre', () => {
+  expect(isSpelledOut('L e p r é s e n t c o n t r a t')).toBe(true)
+  expect(isSpelledOut('Il y a une personne à Paris, M. Dupont, et J. Martin a le plan B.')).toBe(false)
+  expect(isSpelledOut(long)).toBe(false)
+  expect(needsOcr({ text: 'L e c o n t r a t '.repeat(20), imageCoverage: 0, hasGraphics: false })).toBe(true)
+})
+
+test('ne coupe pas une phrase entre deux blocs', () => {
+  expect(texts(line('Le contrat est'), line('conclu hier.', true))).toEqual(['Le contrat est conclu hier.'])
 })
