@@ -19,13 +19,18 @@ try {
   await page.addInitScript(() => {
     window.spoken = []
     window.delay = 30
+    window.accents = new Set()
     let timer
+    // La voix canadienne est la première de la liste, comme sur certains appareils.
+    const voices = ['fr-CA', 'fr-BE', 'fr-FR', 'en-US'].map((lang) => ({ lang, name: lang, voiceURI: lang, localService: true }))
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
     const fake = {
-      getVoices: () => [], addEventListener() {}, removeEventListener() {},
+      getVoices: () => voices, addEventListener() {}, removeEventListener() {},
       cancel: () => clearTimeout(timer),
       speak: (u) => {
         if (!u.text) return
         window.spoken.push(u.text)
+        window.accents.add(`${u.voice?.lang}/${u.lang}`)
         timer = setTimeout(() => u.onend?.(), window.delay)
       },
     }
@@ -54,6 +59,9 @@ try {
     assert.equal(spoken[0], 'Rapport annuel')
     assert.ok(spoken.includes('Deuxième partie'))
     assert.equal(new Set(spoken).size, 8)
+    assert.deepEqual(await page.evaluate(() => [...window.accents]), ['fr-FR/fr-FR'])
+    const choices = (await page.getByLabel('Voix').locator('option').allTextContents()).join()
+    assert.doesNotMatch(choices, /fr-(CA|BE)/)
   })
   await step('aplati (scan de biais) : OCR automatique', async () => {
     await open('aplati')

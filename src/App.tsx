@@ -4,6 +4,7 @@ import { PageView } from './PageView'
 import { openPdf, type PDFDocumentProxy } from './pdf'
 import { speak, speechAvailable, stopSpeech, unlockSpeech } from './speech'
 import { documentId, loadPosition, savePosition } from './store'
+import { matchesLang } from './voices'
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -232,7 +233,7 @@ export function App() {
               <select value={settings.voiceURI} onChange={(e) => setSettings({ ...settings, voiceURI: e.target.value })}>
                 <option value="">Automatique</option>
                 {voices
-                  .filter((v) => /^(fr|en)/.test(v.lang))
+                  .filter((v) => matchesLang(v, 'fr') || matchesLang(v, 'en'))
                   .map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>
                       {v.name} ({v.lang}{v.localService ? '' : ', en ligne'})
