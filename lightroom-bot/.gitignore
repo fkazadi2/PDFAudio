@@ -1,0 +1,7 @@
+# Données du photographe : ne jamais les versionner.
+/donnees/
+*.json
+__pycache__/
+.venv/
+.pytest_cache/
+*.egg-info/
